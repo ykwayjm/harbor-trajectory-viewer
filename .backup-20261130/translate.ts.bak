@@ -1,0 +1,186 @@
+// Client side of the built-in translation: batch the agent's messages, POST
+// them to the local hbtv server (/api/translate), and keep the results in the
+// browser so a re-render never re-requests the same text.
+
+import { useCallback, useMemo, useState } from 'react'
+
+export type Translatable = { id: string; text: string }
+
+export interface TokenUsage {
+  input: number
+  output: number
+  cacheRead: number
+  calls: number
+}
+
+export interface TranslationState {
+  /** translation keyed by event id */
+  translations: Map<string, string>
+  busy: boolean
+  error?: string
+  /** how many strings this session served from the disk cache */
+  cached: number
+  done: boolean
+  /** provider-reported token spend for this model, cumulative across sessions */
+  usage?: TokenUsage
+  /** items finished / queued for the current run, so the button can show a progress bar */
+  progressDone: number
+  progressTotal: number
+}
+
+/** Split a long message into request-sized batches while keeping ids paired. */
+function batch(items: Translatable[], maxChars = 3500): Translatable[][] {
+  const out: Translatable[][] = []
+  let current: Translatable[] = []
+  let size = 0
+  for (const item of items) {
+    if (size + item.text.length > maxChars && current.length) {
+      out.push(current)
+      current = []
+      size = 0
+    }
+    current.push(item)
+    size += item.text.length
+  }
+  if (current.length) out.push(current)
+  return out
+}
+
+/** Map an item id to the text it translated, so a different trajectory that
+ *  reuses the same positional ids (asst-1, asst-2 …) is not mistaken for one
+ *  already translated. */
+function fingerprint(text: string): string {
+  let h = 5381
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0
+  return `${text.length}:${h >>> 0}`
+}
+
+/** How many /api/translate requests the page keeps in flight. The server also
+ *  fans out internally, so this stays small to avoid queueing at the gateway. */
+const CLIENT_CONCURRENCY = 3
+
+export function useTranslator() {
+  const [state, setState] = useState<TranslationState>({
+    translations: new Map(),
+    busy: false,
+    cached: 0,
+    done: false,
+    progressDone: 0,
+    progressTotal: 0,
+  })
+  // Injectable so the check compares against what was actually translated.
+  const [prints, setPrints] = useState<Map<string, string>>(new Map())
+
+  const reset = useCallback(() => {
+    setState({
+      translations: new Map(),
+      busy: false,
+      cached: 0,
+      done: false,
+      progressDone: 0,
+      progressTotal: 0,
+    })
+    setPrints(new Map())
+  }, [])
+
+  const translate = useCallback(async (items: Translatable[]) => {
+    // Skip prose we already translated, and code-only messages.
+    const pending = items.filter(
+      (i) => i.text.trim() && !i.text.trim().startsWith('```') && prints.get(i.id) === undefined,
+    )
+    if (!pending.length) {
+      setState((s) => ({ ...s, done: true, progressDone: 0, progressTotal: 0 }))
+      return
+    }
+    setState((s) => ({ ...s, busy: true, error: undefined, progressDone: 0, progressTotal: pending.length }))
+    const next = new Map(state.translations)
+    const nextPrints = new Map(prints)
+    let cached = 0
+    let finished = 0
+    let usage: TokenUsage | undefined = state.usage
+    const groups = batch(pending)
+    // Groups are independent requests; keep a few in flight so a long run is
+    // bounded by the slowest group rather than by their sum.
+    let cursor = 0
+    const sendGroup = async (group: Translatable[]) => {
+      const res = await fetch('./api/translate', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ texts: group.map((g) => g.text) }),
+      })
+      if (!res.ok) {
+        const detail = await res.text()
+        throw new Error(`HTTP ${res.status} ${detail.slice(0, 200)}`)
+      }
+      const data = await res.json()
+      cached += data.cached ?? 0
+      group.forEach((item, i) => {
+        const t = data.translations?.[i]
+        if (typeof t === 'string' && t.trim()) {
+          next.set(item.id, t)
+          nextPrints.set(item.id, fingerprint(item.text))
+        }
+      })
+      finished += group.length
+      // The server reports cumulative usage per model; keep the newest.
+      const reported: TokenUsage | undefined = data.total
+        ? Object.values(data.total as Record<string, TokenUsage>).reduce(
+            (a, b) => ({
+              input: a.input + b.input,
+              output: a.output + b.output,
+              cacheRead: a.cacheRead + b.cacheRead,
+              calls: a.calls + b.calls,
+            }),
+            { input: 0, output: 0, cacheRead: 0, calls: 0 },
+          )
+        : undefined
+      if (reported) usage = reported
+      setState((s) => ({
+        ...s,
+        translations: new Map(next),
+        cached,
+        usage,
+        progressDone: finished,
+        progressTotal: pending.length,
+      }))
+      setPrints(new Map(nextPrints))
+    }
+    const worker = async () => {
+      for (;;) {
+        const group = groups[cursor++]
+        if (!group) return
+        await sendGroup(group)
+      }
+    }
+    try {
+      await Promise.all(
+        Array.from({ length: Math.min(CLIENT_CONCURRENCY, groups.length) }, worker),
+      )
+      setState((s) => ({
+        ...s,
+        translations: new Map(next),
+        cached,
+        usage,
+        busy: false,
+        done: true,
+        progressDone: pending.length,
+        progressTotal: pending.length,
+      }))
+      setPrints(new Map(nextPrints))
+    } catch (e) {
+      setState((s) => ({
+        ...s,
+        translations: new Map(next),
+        cached,
+        usage,
+        busy: false,
+        error: String((e as Error).message || e),
+        progressDone: finished,
+        progressTotal: pending.length,
+      }))
+      setPrints(new Map(nextPrints))
+    }
+  }, [state.translations, state.usage, prints])
+
+  return useMemo(() => ({ ...state, translate, reset }), [state, translate, reset])
+}
