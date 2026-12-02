@@ -13,13 +13,9 @@ the sidebar.
 _ATIF (Agent Trajectory Interchange Format) is Harbor's standardized JSON log for
 agent runs — see the [spec](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md)._
 
-**Live demo:** <https://xinyuehtx.github.io/harbor-trajectory-viewer/> (drag-and-drop a `.json`)
+**Upstream live demo:** <https://xinyuehtx.github.io/harbor-trajectory-viewer/> (drag-and-drop a `.json`)
 
-> 🔗 **Sister project — [Claude Code Trajectory Viewer](https://github.com/xinyuehtx/cc-trajectory-viewer)**
-> The same idea for **[Claude Code](https://claude.com/claude-code)** `.jsonl`
-> session logs: a browser viewer with a timeline, clustered tool calls, and
-> per-file diffs.
-> If this tool helps you, give **[cc-trajectory-viewer](https://github.com/xinyuehtx/cc-trajectory-viewer)** a ⭐ too.
+> This project is adapted from [xinyuehtx/harbor-trajectory-viewer](https://github.com/xinyuehtx/harbor-trajectory-viewer) for viewing and analyzing scientific Agent trajectories.
 
 ## Screenshots
 

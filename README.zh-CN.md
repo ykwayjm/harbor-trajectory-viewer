@@ -11,12 +11,9 @@ Token / 成本指标；被委派的子智能体；当运行修改了文件时，
 _ATIF（Agent Trajectory Interchange Format）是 Harbor 用于记录 agent 运行的标准化 JSON
 格式——详见[规范](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md)。_
 
-**在线演示：** <https://xinyuehtx.github.io/harbor-trajectory-viewer/>（把 `.json` 拖进页面即可）
+**原项目在线演示：** <https://xinyuehtx.github.io/harbor-trajectory-viewer/>（把 `.json` 拖进页面即可）
 
-> 🔗 **姊妹项目 —— [Claude Code Trajectory Viewer](https://github.com/xinyuehtx/cc-trajectory-viewer)**
-> 同样的思路，面向 **[Claude Code](https://claude.com/claude-code)** 的 `.jsonl` 会话日志：
-> 浏览器端查看时间线、聚合的工具调用分组与按文件的代码差异。
-> 如果本工具对你有帮助，也欢迎给 **[cc-trajectory-viewer](https://github.com/xinyuehtx/cc-trajectory-viewer)** 点个 ⭐。
+> 本项目基于 [xinyuehtx/harbor-trajectory-viewer](https://github.com/xinyuehtx/harbor-trajectory-viewer) 开源项目修改，用于查看和分析科研 Agent 的运行轨迹。
 
 ## 界面预览
 
